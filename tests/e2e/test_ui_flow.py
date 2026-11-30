@@ -3,10 +3,11 @@ import uuid
 import pytest
 from playwright.sync_api import Page, expect
 
-BASE_URL = os.getenv("BASE_URL", "http://localhost:8080")
+#BASE_URL = os.getenv("BASE_URL", "http://localhost:8080")
+BASE_URL="http://serverless-qa-lab-web-2810de.s3-website-us-east-1.amazonaws.com" 
 
 def test_create_and_read_item_e2e(page: Page):
-    unique_task = f"Prueba E2E - {uuid.uuid4().hex[:6]}"
+    unique_task = f"Prueba E2E to AWS  - {uuid.uuid4().hex[:6]}"
 
     # 1. Navegar a la aplicación
     page.goto(BASE_URL)
