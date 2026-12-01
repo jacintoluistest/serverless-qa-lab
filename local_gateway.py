@@ -25,6 +25,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.on_event("startup")
 def init_local_db():
     dynamodb = boto3.resource(
@@ -41,17 +42,38 @@ def init_local_db():
             BillingMode="PAY_PER_REQUEST",
         )
         print("✅ Tabla local 'items-table' creada en DynamoDB Local.")
+
+
 @app.post("/items")
 async def post_item(request: Request):
     body_bytes = await request.body()
-    event = {"body": body_bytes.decode("utf-8")}
+    event = {
+        "httpMethod": "POST",
+        "requestContext": {"http": {"method": "POST"}},
+        "body": body_bytes.decode("utf-8"),
+    }
     res = writer_handler(event, None)
     return JSONResponse(status_code=res["statusCode"], content=json.loads(res["body"]))
+
+
+@app.delete("/items/{item_id}")
+def delete_item(item_id: str):
+    event = {
+        "httpMethod": "DELETE",
+        "requestContext": {"http": {"method": "DELETE"}},
+        "pathParameters": {"id": item_id},
+        "body": "{}",
+    }
+    res = writer_handler(event, None)
+    body = json.loads(res["body"]) if res.get("body") else {}
+    return JSONResponse(status_code=res["statusCode"], content=body)
+
 
 @app.get("/items")
 def get_items():
     res = reader_handler({}, None)
     return JSONResponse(status_code=res["statusCode"], content=json.loads(res["body"]))
+
 
 # Servir el frontend estático en http://localhost:8080/
 app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")

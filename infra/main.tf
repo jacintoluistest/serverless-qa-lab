@@ -83,7 +83,7 @@ resource "aws_iam_role" "reader_role" {
 data "aws_iam_policy_document" "writer_policy" {
   statement {
     effect    = "Allow"
-    actions   = ["dynamodb:PutItem"]
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
     resources = [aws_dynamodb_table.items.arn]
   }
   statement {
@@ -158,7 +158,7 @@ resource "aws_apigatewayv2_api" "http_api" {
 
   cors_configuration {
     allow_origins = ["*"]
-    allow_methods = ["GET", "POST", "OPTIONS"]
+    allow_methods = ["GET", "POST", "DELETE", "OPTIONS"]
     allow_headers = ["content-type"]
   }
 }
@@ -187,6 +187,12 @@ resource "aws_apigatewayv2_route" "get_items" {
   api_id    = aws_apigatewayv2_api.http_api.id
   route_key = "GET /items"
   target    = "integrations/${aws_apigatewayv2_integration.reader_integration.id}"
+}
+
+resource "aws_apigatewayv2_route" "delete_item" {
+  api_id    = aws_apigatewayv2_api.http_api.id
+  route_key = "DELETE /items/{id}"
+  target    = "integrations/${aws_apigatewayv2_integration.writer_integration.id}"
 }
 
 resource "aws_apigatewayv2_stage" "default" {
