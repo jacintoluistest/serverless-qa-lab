@@ -1,0 +1,86 @@
+name: Serverless QA Lab CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+jobs:
+  security-and-deploy:
+    name: Checkov, Terraform, S3, Playwright & JMeter
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies and Checkov
+        run: |
+          python -m pip install --upgrade pip
+          pip install boto3 pytest pytest-playwright checkov
+          playwright install --with-deps chromium
+
+      - name: Run Checkov IaC security scan
+        run: |
+          checkov -d infra/ --compact --quiet --soft-fail
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Terraform Init, Validate and Apply
+        working-directory: infra
+        run: |
+          terraform init
+          terraform validate
+          terraform apply -auto-approve
+
+      - name: Inject API URL and deploy frontend to S3
+        run: |
+          API_URL=$(terraform -chdir=infra output -raw api_url)
+          BUCKET=$(terraform -chdir=infra output -raw s3_bucket_name)
+          sed "s|__API_URL__|${API_URL}|g" frontend/index.html > /tmp/index.html
+          aws s3 cp /tmp/index.html "s3://${BUCKET}/index.html" --content-type "text/html"
+
+      - name: Run Playwright E2E tests against AWS
+        run: |
+          WEBSITE_URL=$(terraform -chdir=infra output -raw website_url)
+          BASE_URL="${WEBSITE_URL}" pytest tests/e2e/ -v
+
+      - name: Set up Java and Apache JMeter
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Run JMeter CLI load test
+        run: |
+          mkdir -p tests/performance/reports
+          JMETER_VERSION="5.6.3"
+          curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz
+          tar -xzf /tmp/jmeter.tgz -C /tmp
+          API_HOST=$(terraform -chdir=infra output -raw api_url | sed -E 's|^https?://||')
+          /tmp/apache-jmeter-${JMETER_VERSION}/bin/jmeter -n -t tests/performance/load_test.jmx \
+            -Jhost="${API_HOST}" \
+            -Jthreads=5 -Jrampup=5 -Jloops=2 \
+            -l tests/performance/results.jtl \
+            -e -o tests/performance/reports
+
+      - name: Upload JMeter HTML report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-dashboard-report
+          path: tests/performance/reports/
